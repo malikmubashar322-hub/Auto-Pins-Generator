@@ -334,7 +334,7 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
     # Clean editorial background
     draw = ImageDraw.Draw(canvas)
 
-   canvas = add_watermark(canvas, WATERMARK_TEXT)
+    canvas = add_watermark(canvas, WATERMARK_TEXT)
 
     # Headline
     max_width = PIN_WIDTH - 100
