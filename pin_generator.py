@@ -324,17 +324,31 @@ def fit_image(img, width, height):
     background.paste(img, (x, y))
     return background
   
+
 def build_pin(image: Image.Image, title: str) -> Image.Image:
     canvas = Image.new("RGB", (PIN_WIDTH, PIN_HEIGHT), "#F5F0E8")
 
-    # One large article image
+    # Original article photo - fully visible, no cropping
     photo = fit_image(image, PIN_WIDTH, IMAGE_HEIGHT)
     canvas.paste(photo, (0, 0))
 
-    # Clean editorial background
+    # Select a random existing color palette
+    start_color, end_color = random.choice(COLOR_PALETTES)
+
+    # Apply gradient to the entire headline and CTA section
+    gradient = make_gradient(
+        PIN_WIDTH,
+        PIN_HEIGHT - IMAGE_HEIGHT,
+        start_color,
+        end_color
+    )
+    canvas.paste(gradient, (0, IMAGE_HEIGHT))
+
+    # Create drawing object AFTER all background changes
     draw = ImageDraw.Draw(canvas)
 
-    canvas = add_watermark(canvas, WATERMARK_TEXT)
+    # Choose readable text color automatically
+    title_color = pick_text_color(start_color, end_color)
 
     # Headline
     max_width = PIN_WIDTH - 100
@@ -351,35 +365,51 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
         bbox = draw.textbbox((0, 0), line, font=font)
         w = bbox[2] - bbox[0]
         x = (PIN_WIDTH - w) // 2
-        draw.text((x, y), line, font=font, fill="#242424")
+
+        draw.text(
+            (x, y),
+            line,
+            font=font,
+            fill=title_color
+        )
         y += h + gap
 
     # CTA button
-    cta_font = ImageFont.truetype(FONT_PATH, 38)
+    cta_font = ImageFont.truetype(FONT_PATH, 34)
     cta = "CLICK HERE TO READ MORE"
+
     bbox = draw.textbbox((0, 0), cta, font=cta_font)
     text_w = bbox[2] - bbox[0]
-    button_w = text_w + 90
+
+    button_w = text_w + 80
+    button_h = 75
     button_x = (PIN_WIDTH - button_w) // 2
-    button_y = 1350
+    button_y = 1320
 
     draw.rounded_rectangle(
-        (button_x, button_y, button_x + button_w, 1430),
+        (
+            button_x,
+            button_y,
+            button_x + button_w,
+            button_y + button_h
+        ),
         radius=24,
         fill="#242424"
     )
 
     draw.text(
-        (button_x + 45, button_y + 17),
+        (button_x + 40, button_y + 17),
         cta,
         font=cta_font,
         fill="white"
     )
 
-    # Small watermark
+    # Add Mubashar watermark only once
     canvas = add_watermark(canvas, WATERMARK_TEXT)
 
     return canvas
+
+
 
 
 def get_pins_per_day() -> int:
@@ -447,7 +477,7 @@ def add_utm_params(url: str, utm_query: str) -> str:
 
 def build_publish_dates(count: int, pins_per_day: int):
     """
-    One date string per row, in Pinterest's DD/MM/YYYY format. Starts
+    One date string per row, in Pinterest's MM/DD/YYYY format. Starts
     PUBLISH_START_OFFSET_DAYS days from today, and advances by one day
     every `pins_per_day` rows - counting every row (even ones whose pin
     failed), so the schedule never skips or leaves a gap.
