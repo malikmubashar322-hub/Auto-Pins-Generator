@@ -127,8 +127,8 @@ REQUEST_HEADERS = {
 # Canvas / layout - Pinterest's standard 2:3 ratio (1000 x 1500)
 PIN_WIDTH = 1000
 PIN_HEIGHT = 1500
-IMAGE_HEIGHT = 600        # height of each of the two photo blocks
-TITLE_BAND_HEIGHT = PIN_HEIGHT - (IMAGE_HEIGHT * 2)  # 300px middle band
+IMAGE_HEIGHT = 900        # height of each of the two photo blocks
+TITLE_BAND_HEIGHT = PIN_HEIGHT - IMAGE_HEIGHT  # 300px middle band
 
 FONT_PATH = os.path.join(os.path.dirname(__file__), "assets", "Poppins-Bold.ttf")
 MAX_FONT_SIZE = 92
@@ -313,34 +313,68 @@ def add_watermark(canvas: Image.Image, text: str) -> Image.Image:
 
 
 def build_pin(image: Image.Image, title: str) -> Image.Image:
-    canvas = Image.new("RGB", (PIN_WIDTH, PIN_HEIGHT), "white")
+    canvas = Image.new("RGB", (PIN_WIDTH, PIN_HEIGHT), "#F5F0E8")
 
+    # One large article image
     photo = cover_resize(image, PIN_WIDTH, IMAGE_HEIGHT)
     canvas.paste(photo, (0, 0))
-    canvas.paste(photo, (0, IMAGE_HEIGHT + TITLE_BAND_HEIGHT))
 
-    start_rgb, end_rgb = random.choice(COLOR_PALETTES)
-    text_color = pick_text_color(start_rgb, end_rgb)
-
-    gradient = make_gradient(PIN_WIDTH, TITLE_BAND_HEIGHT, start_rgb, end_rgb)
-    canvas.paste(gradient, (0, IMAGE_HEIGHT))
-
+    # Clean editorial background
     draw = ImageDraw.Draw(canvas)
-    max_text_width = PIN_WIDTH - 2 * SIDE_PADDING
-    max_text_height = TITLE_BAND_HEIGHT - 60
-    font, lines, line_heights, line_gap = fit_font_and_wrap(draw, title, max_text_width, max_text_height, FONT_PATH)
 
-    total_h = sum(line_heights) + line_gap * (len(lines) - 1)
-    y = IMAGE_HEIGHT + (TITLE_BAND_HEIGHT - total_h) // 2
+    # Brand label
+    brand_font = ImageFont.truetype(FONT_PATH, 28)
+    brand = "MALIK MUBASHAR"
+    draw.rounded_rectangle(
+        (35, 30, 360, 88),
+        radius=18,
+        fill=(25, 25, 25)
+    )
+    draw.text((55, 42), brand, font=brand_font, fill="white")
 
-    for line, lh in zip(lines, line_heights):
+    # Headline
+    max_width = PIN_WIDTH - 100
+    max_height = 330
+
+    font, lines, heights, gap = fit_font_and_wrap(
+        draw, title, max_width, max_height, FONT_PATH
+    )
+
+    total_h = sum(heights) + gap * (len(lines) - 1)
+    y = IMAGE_HEIGHT + 35 + (max_height - total_h) // 2
+
+    for line, h in zip(lines, heights):
         bbox = draw.textbbox((0, 0), line, font=font)
         w = bbox[2] - bbox[0]
         x = (PIN_WIDTH - w) // 2
-        draw.text((x, y), line, font=font, fill=text_color)
-        y += lh + line_gap
+        draw.text((x, y), line, font=font, fill="#242424")
+        y += h + gap
 
+    # CTA button
+    cta_font = ImageFont.truetype(FONT_PATH, 38)
+    cta = "CLICK HERE TO READ MORE"
+    bbox = draw.textbbox((0, 0), cta, font=cta_font)
+    text_w = bbox[2] - bbox[0]
+    button_w = text_w + 90
+    button_x = (PIN_WIDTH - button_w) // 2
+    button_y = 1350
+
+    draw.rounded_rectangle(
+        (button_x, button_y, button_x + button_w, 1430),
+        radius=24,
+        fill="#242424"
+    )
+
+    draw.text(
+        (button_x + 45, button_y + 17),
+        cta,
+        font=cta_font,
+        fill="white"
+    )
+
+    # Small watermark
     canvas = add_watermark(canvas, WATERMARK_TEXT)
+
     return canvas
 
 
