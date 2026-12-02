@@ -595,7 +595,9 @@ def main():
             else:
                 title = title_value
 
-            out_name = f"{i+1:04d}-{slugify(title)}.jpg"
+            RUN_ID = os.environ.get("GITHUB_RUN_ID", "local")
+
+            out_name = f"{i+1:04d}-{slugify(title)}-{RUN_ID}.jpg"
             out_path = os.path.join(OUTPUT_DIR, out_name)
 
             img = fetch_image(image_url)
