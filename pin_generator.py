@@ -312,25 +312,29 @@ def add_watermark(canvas: Image.Image, text: str) -> Image.Image:
     return Image.alpha_composite(canvas, overlay).convert("RGB")
 
 
+def fit_image(img, width, height):
+    img = img.convert("RGB")
+    img.thumbnail((width, height), Image.LANCZOS)
+
+    background = Image.new("RGB", (width, height), "#F5F0E8")
+
+    x = (width - img.width) // 2
+    y = (height - img.height) // 2
+
+    background.paste(img, (x, y))
+    return background
+  
 def build_pin(image: Image.Image, title: str) -> Image.Image:
     canvas = Image.new("RGB", (PIN_WIDTH, PIN_HEIGHT), "#F5F0E8")
 
     # One large article image
-    photo = cover_resize(image, PIN_WIDTH, IMAGE_HEIGHT)
+    photo = fit_image(image, PIN_WIDTH, IMAGE_HEIGHT)
     canvas.paste(photo, (0, 0))
 
     # Clean editorial background
     draw = ImageDraw.Draw(canvas)
 
-    # Brand label
-    brand_font = ImageFont.truetype(FONT_PATH, 28)
-    brand = "MALIK MUBASHAR"
-    draw.rounded_rectangle(
-        (35, 30, 360, 88),
-        radius=18,
-        fill=(25, 25, 25)
-    )
-    draw.text((55, 42), brand, font=brand_font, fill="white")
+   canvas = add_watermark(canvas, WATERMARK_TEXT)
 
     # Headline
     max_width = PIN_WIDTH - 100
