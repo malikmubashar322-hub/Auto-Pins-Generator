@@ -706,14 +706,14 @@ def add_utm_params(url: str, utm_query: str) -> str:
 
 def build_publish_dates(count: int, pins_per_day: int):
     """
-    Schedule pins from 5 AM to 10 PM USA Eastern Time.
+    Schedule pins from 5 AM to 10 PM Pakistan Time.
     Pinterest receives UTC timestamps.
     """
 
-    eastern = ZoneInfo("America/New_York")
+    pakistan = ZoneInfo("Asia/Karachi")
 
     start = (
-        datetime.now(eastern).date()
+        datetime.now(pakistan).date()
         + timedelta(days=PUBLISH_START_OFFSET_DAYS)
     )
 
@@ -739,7 +739,7 @@ def build_publish_dates(count: int, pins_per_day: int):
                 publish_day.day,
                 5,
                 0,
-                tzinfo=eastern
+                tzinfo=pakistan
             )
             + timedelta(minutes=minutes_after_start)
         )
@@ -751,7 +751,6 @@ def build_publish_dates(count: int, pins_per_day: int):
         )
 
     return dates
-
 def save_pinterest_bulk_csv(rows, path, pins_per_day: int):
     """
     rows: list of dicts with keys "title", "media_url", "link" - one per
