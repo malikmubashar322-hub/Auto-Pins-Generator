@@ -89,8 +89,7 @@ from urllib.parse import urlparse, parse_qsl, urlencode, urlunparse
 import pandas as pd
 import requests
 from bs4 import BeautifulSoup
-from PIL import Image, ImageDraw, ImageFont
-
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
@@ -327,13 +326,45 @@ def fit_image(img, width, height):
   
 
 
-def draw_photo(canvas, image, box, fit="cover"):
+def make_photo_fill(image, width, height):
+    """
+    Show the complete original image over a blurred background.
+    No important part of the original image is cropped.
+    """
+
+    image = image.convert("RGB")
+
+    # Blurred background fills the complete area
+    background = cover_resize(image, width, height)
+    background = background.filter(ImageFilter.GaussianBlur(28))
+
+    # Slightly darken background
+    background = Image.blend(
+        background,
+        Image.new("RGB", (width, height), "#202020"),
+        0.15
+    )
+
+    # Original image fits completely without cropping
+    foreground = image.copy()
+    foreground.thumbnail((width, height), Image.LANCZOS)
+
+    x = (width - foreground.width) // 2
+    y = (height - foreground.height) // 2
+
+    background.paste(foreground, (x, y))
+
+    return background
+
+
+def draw_photo(canvas, image, box, fit="contain"):
     x1, y1, x2, y2 = box
 
-    if fit == "contain":
-        photo = fit_image(image, x2 - x1, y2 - y1)
-    else:
-        photo = cover_resize(image, x2 - x1, y2 - y1)
+    photo = make_photo_fill(
+        image,
+        x2 - x1,
+        y2 - y1
+    )
 
     canvas.paste(photo, (x1, y1))
 
@@ -435,8 +466,10 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
     # Randomly select one of the five designs
     design = random.choice(["A", "B", "C", "D", "E"])
 
-    print(f"Selected Pinterest design: {design}")
+    # Randomly select one of the 12 color palettes
+    start_color, end_color = random.choice(COLOR_PALETTES)
 
+    print(f"Selected Pinterest design: {design}")
     # --------------------------------------------------
     # DESIGN A: TWO PHOTOS TOP, TITLE BOTTOM
     # --------------------------------------------------
@@ -445,13 +478,16 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
         draw_photo(canvas, image, (0, 0, 500, 760))
         draw_photo(canvas, image, (500, 0, 1000, 760))
 
-        canvas.paste("#FFF8ED", (0, 760, 1000, 1500))
+        canvas.paste(
+            make_gradient(1000, 740, start_color, end_color),
+            (0, 760)
+        )  
 
         draw_title(
-            canvas,
-            title,
-            (45, 800, 955, 1230),
-            color="#202020"
+           canvas,
+           title,
+           (45, 800, 955, 1230),
+           color=pick_text_color(start_color, end_color)
         )
 
         draw_cta(
@@ -465,13 +501,15 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
     # --------------------------------------------------
     elif design == "B":
 
-        canvas.paste("#172B4D", (0, 0, 1000, 670))
-
+        canvas.paste(
+            make_gradient(1000, 670, start_color, end_color),
+            (0, 0)
+        )
         draw_title(
             canvas,
             title,
             (55, 65, 945, 480),
-            color="#FFFFFF"
+            color=pick_text_color(start_color, end_color)
         )
 
         draw_cta(
@@ -488,8 +526,10 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
     # --------------------------------------------------
     elif design == "C":
 
-        canvas.paste("#F5F0E8", (0, 0, 1000, 1500))
-
+        canvas.paste(
+            make_gradient(520, 1500, start_color, end_color),
+            (480, 0)
+        )
         draw_photo(
             canvas,
             image,
@@ -500,7 +540,7 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
             canvas,
             title,
             (500, 170, 980, 1050),
-            color="#202020",
+            color=pick_text_color(start_color, end_color),
             max_size=70
         )
 
@@ -515,7 +555,7 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
     # --------------------------------------------------
     elif design == "D":
 
-        canvas = cover_resize(
+        canvas = make_photo_fill(
             image,
             PIN_WIDTH,
             PIN_HEIGHT
@@ -568,15 +608,15 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
         )
 
         canvas.paste(
-            "#FFF8ED",
-            (0, 480, 1000, 1020)
+            make_gradient(1000, 540, start_color, end_color),
+            (0, 480)
         )
 
         draw_title(
             canvas,
             title,
             (55, 520, 945, 950),
-            color="#202020"
+            color=pick_text_color(start_color, end_color)
         )
 
         draw_photo(
