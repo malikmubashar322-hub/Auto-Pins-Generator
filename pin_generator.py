@@ -325,89 +325,275 @@ def fit_image(img, width, height):
     return background
   
 
-def build_pin(image: Image.Image, title: str) -> Image.Image:
-    canvas = Image.new("RGB", (PIN_WIDTH, PIN_HEIGHT), "#F5F0E8")
 
-    # Original article photo - fully visible, no cropping
-    photo = fit_image(image, PIN_WIDTH, IMAGE_HEIGHT)
-    canvas.paste(photo, (0, 0))
+def draw_photo(canvas, image, box, fit="cover"):
+    x1, y1, x2, y2 = box
 
-    # Select a random existing color palette
-    start_color, end_color = random.choice(COLOR_PALETTES)
+    if fit == "contain":
+        photo = fit_image(image, x2 - x1, y2 - y1)
+    else:
+        photo = cover_resize(image, x2 - x1, y2 - y1)
 
-    # Apply gradient to the entire headline and CTA section
-    gradient = make_gradient(
-        PIN_WIDTH,
-        PIN_HEIGHT - IMAGE_HEIGHT,
-        start_color,
-        end_color
-    )
-    canvas.paste(gradient, (0, IMAGE_HEIGHT))
+    canvas.paste(photo, (x1, y1))
 
-    # Create drawing object AFTER all background changes
+
+def draw_title(canvas, title, box, color="#202020", max_size=88):
     draw = ImageDraw.Draw(canvas)
+    x1, y1, x2, y2 = box
 
-    # Choose readable text color automatically
-    title_color = pick_text_color(start_color, end_color)
+    max_width = x2 - x1 - 65
+    max_height = y2 - y1 - 40
 
-    # Headline
-    max_width = PIN_WIDTH - 100
-    max_height = 330
+    font = None
+    lines = None
+    heights = None
+    gap = None
 
-    font, lines, heights, gap = fit_font_and_wrap(
-        draw, title, max_width, max_height, FONT_PATH
-    )
+    for size in range(max_size, 35, -2):
+        test_font = ImageFont.truetype(FONT_PATH, size)
+        test_lines = wrap_text_to_width(
+            draw, title, test_font, max_width
+        )
 
-    total_h = sum(heights) + gap * (len(lines) - 1)
-    y = IMAGE_HEIGHT + 35 + (max_height - total_h) // 2
+        test_heights = []
+        for line in test_lines:
+            bbox = draw.textbbox((0, 0), line, font=test_font)
+            test_heights.append(bbox[3] - bbox[1])
 
-    for line, h in zip(lines, heights):
+        test_gap = max(7, int(size * 0.20))
+        total_height = sum(test_heights) + test_gap * (len(test_lines) - 1)
+
+        if total_height <= max_height:
+            font = test_font
+            lines = test_lines
+            heights = test_heights
+            gap = test_gap
+            break
+
+    if font is None:
+        font, lines, heights, gap = fit_font_and_wrap(
+            draw, title, max_width, max_height, FONT_PATH
+        )
+
+    total_height = sum(heights) + gap * (len(lines) - 1)
+    y = y1 + (y2 - y1 - total_height) // 2
+
+    for line, height in zip(lines, heights):
         bbox = draw.textbbox((0, 0), line, font=font)
-        w = bbox[2] - bbox[0]
-        x = (PIN_WIDTH - w) // 2
+        text_width = bbox[2] - bbox[0]
+        x = x1 + (x2 - x1 - text_width) // 2
 
         draw.text(
-            (x, y),
+            (x, y - bbox[1]),
             line,
             font=font,
-            fill=title_color
+            fill=color
         )
-        y += h + gap
+        y += height + gap
 
-    # CTA button
-    cta_font = ImageFont.truetype(FONT_PATH, 34)
-    cta = "CLICK HERE TO READ MORE"
 
-    bbox = draw.textbbox((0, 0), cta, font=cta_font)
-    text_w = bbox[2] - bbox[0]
+def draw_cta(canvas, box, button_color="#D94B40"):
+    draw = ImageDraw.Draw(canvas)
+    x1, y1, x2, y2 = box
 
-    button_w = text_w + 80
-    button_h = 75
-    button_x = (PIN_WIDTH - button_w) // 2
-    button_y = 1320
+    text = "CLICK HERE TO READ MORE"
+    font = ImageFont.truetype(FONT_PATH, 30)
+
+    bbox = draw.textbbox((0, 0), text, font=font)
+    tw = bbox[2] - bbox[0]
+    th = bbox[3] - bbox[1]
+
+    button_w = min(tw + 65, x2 - x1 - 20)
+    button_h = 76
+
+    bx = x1 + (x2 - x1 - button_w) // 2
+    by = y1 + (y2 - y1 - button_h) // 2
 
     draw.rounded_rectangle(
-        (
-            button_x,
-            button_y,
-            button_x + button_w,
-            button_y + button_h
-        ),
-        radius=24,
-        fill="#242424"
+        (bx, by, bx + button_w, by + button_h),
+        radius=23,
+        fill=button_color
     )
 
     draw.text(
-        (button_x + 40, button_y + 17),
-        cta,
-        font=cta_font,
+        (bx + (button_w - tw) // 2, by + (button_h - th) // 2 - bbox[1]),
+        text,
+        font=font,
         fill="white"
     )
 
-    # Add Mubashar watermark only once
-    canvas = add_watermark(canvas, WATERMARK_TEXT)
+
+def build_pin(image: Image.Image, title: str) -> Image.Image:
+
+    canvas = Image.new(
+        "RGB",
+        (PIN_WIDTH, PIN_HEIGHT),
+        "#F5F0E8"
+    )
+
+    # Randomly select one of the five designs
+    design = random.choice(["A", "B", "C", "D", "E"])
+
+    print(f"Selected Pinterest design: {design}")
+
+    # --------------------------------------------------
+    # DESIGN A: TWO PHOTOS TOP, TITLE BOTTOM
+    # --------------------------------------------------
+    if design == "A":
+
+        draw_photo(canvas, image, (0, 0, 500, 760))
+        draw_photo(canvas, image, (500, 0, 1000, 760))
+
+        canvas.paste("#FFF8ED", (0, 760, 1000, 1500))
+
+        draw_title(
+            canvas,
+            title,
+            (45, 800, 955, 1230),
+            color="#202020"
+        )
+
+        draw_cta(
+            canvas,
+            (70, 1260, 930, 1400),
+            "#D94B40"
+        )
+
+    # --------------------------------------------------
+    # DESIGN B: TITLE TOP, TWO PHOTOS BOTTOM
+    # --------------------------------------------------
+    elif design == "B":
+
+        canvas.paste("#172B4D", (0, 0, 1000, 670))
+
+        draw_title(
+            canvas,
+            title,
+            (55, 65, 945, 480),
+            color="#FFFFFF"
+        )
+
+        draw_cta(
+            canvas,
+            (70, 500, 930, 640),
+            "#F28C28"
+        )
+
+        draw_photo(canvas, image, (0, 670, 500, 1500))
+        draw_photo(canvas, image, (500, 670, 1000, 1500))
+
+    # --------------------------------------------------
+    # DESIGN C: PHOTO LEFT, TITLE RIGHT
+    # --------------------------------------------------
+    elif design == "C":
+
+        canvas.paste("#F5F0E8", (0, 0, 1000, 1500))
+
+        draw_photo(
+            canvas,
+            image,
+            (0, 0, 480, 1500)
+        )
+
+        draw_title(
+            canvas,
+            title,
+            (500, 170, 980, 1050),
+            color="#202020",
+            max_size=70
+        )
+
+        draw_cta(
+            canvas,
+            (500, 1100, 980, 1300),
+            "#D94B40"
+        )
+
+    # --------------------------------------------------
+    # DESIGN D: FULL PHOTO BACKGROUND, TITLE OVERLAY
+    # --------------------------------------------------
+    elif design == "D":
+
+        canvas = cover_resize(
+            image,
+            PIN_WIDTH,
+            PIN_HEIGHT
+        )
+
+        # Dark transparent gradient behind title
+        overlay = Image.new(
+            "RGBA",
+            (PIN_WIDTH, PIN_HEIGHT),
+            (0, 0, 0, 0)
+        )
+
+        pixels = overlay.load()
+
+        for y in range(450, PIN_HEIGHT):
+            progress = (y - 450) / (PIN_HEIGHT - 450)
+            alpha = int(205 * progress)
+
+            for x in range(PIN_WIDTH):
+                pixels[x, y] = (0, 0, 0, alpha)
+
+        canvas = Image.alpha_composite(
+            canvas.convert("RGBA"),
+            overlay
+        ).convert("RGB")
+
+        draw_title(
+            canvas,
+            title,
+            (55, 730, 945, 1130),
+            color="#FFFFFF",
+            max_size=86
+        )
+
+        draw_cta(
+            canvas,
+            (60, 1200, 940, 1380),
+            "#D94B40"
+        )
+
+    # --------------------------------------------------
+    # DESIGN E: PHOTO TOP, TITLE CENTER, PHOTO BOTTOM
+    # --------------------------------------------------
+    elif design == "E":
+
+        draw_photo(
+            canvas,
+            image,
+            (0, 0, 1000, 480)
+        )
+
+        canvas.paste(
+            "#FFF8ED",
+            (0, 480, 1000, 1020)
+        )
+
+        draw_title(
+            canvas,
+            title,
+            (55, 520, 945, 950),
+            color="#202020"
+        )
+
+        draw_photo(
+            canvas,
+            image,
+            (0, 1020, 1000, 1500)
+        )
+
+    # --------------------------------------------------
+    # MUBASHAR WATERMARK ON EVERY DESIGN
+    # --------------------------------------------------
+    canvas = add_watermark(
+        canvas,
+        "Mubashar"
+    )
 
     return canvas
+
 
 
 
