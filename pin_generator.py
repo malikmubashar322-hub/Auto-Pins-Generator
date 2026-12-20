@@ -602,7 +602,7 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
         draw_photo(
             canvas,
             image,
-            (0, 0, 1000, 480)
+            (0, 0, 1000, 480),
             start_color,
             end_color
         )
