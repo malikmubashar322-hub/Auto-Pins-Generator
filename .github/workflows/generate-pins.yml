@@ -10,7 +10,7 @@ on:
       utm_query:
         description: "UTM parameters to append to each article link (no leading ?). Leave blank for no UTM at all."
         required: false
-        default: "utm_source=arslan&utm_medium=social&utm_campaign=arslan"
+        default: "utm_source=pinterest&utm_medium=social&utm_campaign=folklore"
 
 permissions:
   contents: write   # needed so the workflow can commit the generated pins back into the repo
