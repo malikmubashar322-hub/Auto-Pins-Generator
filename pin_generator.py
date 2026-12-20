@@ -326,26 +326,20 @@ def fit_image(img, width, height):
   
 
 
-def make_photo_fill(image, width, height):
+def make_photo_fill(image, width, height, start_color, end_color):
     """
-    Show the complete original image over a blurred background.
-    No important part of the original image is cropped.
+    Show the complete original image over a matching gradient.
+    No blur and no cropping of the original image.
     """
 
     image = image.convert("RGB")
 
-    # Blurred background fills the complete area
-    background = cover_resize(image, width, height)
-    background = background.filter(ImageFilter.GaussianBlur(28))
-
-    # Slightly darken background
-    background = Image.blend(
-        background,
-        Image.new("RGB", (width, height), "#202020"),
-        0.15
+    # Matching gradient fills the extra space
+    background = make_gradient(
+        width, height, start_color, end_color
     )
 
-    # Original image fits completely without cropping
+    # Keep the complete original image visible
     foreground = image.copy()
     foreground.thumbnail((width, height), Image.LANCZOS)
 
@@ -356,18 +350,18 @@ def make_photo_fill(image, width, height):
 
     return background
 
-
-def draw_photo(canvas, image, box, fit="contain"):
+def draw_photo(canvas, image, box, start_color, end_color):
     x1, y1, x2, y2 = box
 
     photo = make_photo_fill(
         image,
         x2 - x1,
-        y2 - y1
+        y2 - y1,
+        start_color,
+        end_color
     )
 
     canvas.paste(photo, (x1, y1))
-
 
 def draw_title(canvas, title, box, color="#202020", max_size=88):
     draw = ImageDraw.Draw(canvas)
@@ -475,8 +469,8 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
     # --------------------------------------------------
     if design == "A":
 
-        draw_photo(canvas, image, (0, 0, 500, 760))
-        draw_photo(canvas, image, (500, 0, 1000, 760))
+        draw_photo(canvas, image, (0, 0, 500, 760), start_color, end_color)
+        draw_photo(canvas, image, (500, 0, 1000, 760), start_color, end_color)
 
         canvas.paste(
             make_gradient(1000, 740, start_color, end_color),
@@ -518,8 +512,8 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
             "#F28C28"
         )
 
-        draw_photo(canvas, image, (0, 670, 500, 1500))
-        draw_photo(canvas, image, (500, 670, 1000, 1500))
+        draw_photo(canvas, image, (0, 670, 500, 1500), start_color, end_color)
+        draw_photo(canvas, image, (500, 670, 1000, 1500), start_color, end_color)
 
     # --------------------------------------------------
     # DESIGN C: PHOTO LEFT, TITLE RIGHT
@@ -533,7 +527,9 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
         draw_photo(
             canvas,
             image,
-            (0, 0, 480, 1500)
+            (0, 0, 480, 1500),
+            start_color,
+            end_color
         )
 
         draw_title(
@@ -558,7 +554,9 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
         canvas = make_photo_fill(
             image,
             PIN_WIDTH,
-            PIN_HEIGHT
+            PIN_HEIGHT,
+            start_color,
+            end_color
         )
 
         # Dark transparent gradient behind title
@@ -605,6 +603,8 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
             canvas,
             image,
             (0, 0, 1000, 480)
+            start_color,
+            end_color
         )
 
         canvas.paste(
@@ -623,6 +623,8 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
             canvas,
             image,
             (0, 1020, 1000, 1500)
+            start_color,
+            end_color
         )
 
     # --------------------------------------------------
