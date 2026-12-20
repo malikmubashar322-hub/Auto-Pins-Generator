@@ -80,7 +80,8 @@ import re
 import shutil
 import sys
 import unicodedata
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from io import BytesIO
 from typing import Tuple
 from urllib.parse import urlparse, parse_qsl, urlencode, urlunparse
@@ -663,18 +664,51 @@ def add_utm_params(url: str, utm_query: str) -> str:
 
 def build_publish_dates(count: int, pins_per_day: int):
     """
-    One date string per row, in Pinterest's MM/DD/YYYY format. Starts
-    PUBLISH_START_OFFSET_DAYS days from today, and advances by one day
-    every `pins_per_day` rows - counting every row (even ones whose pin
-    failed), so the schedule never skips or leaves a gap.
+    Schedule pins from 5 AM to 10 PM USA Eastern Time.
+    Pinterest receives UTC timestamps.
     """
-    start = date.today() + timedelta(days=PUBLISH_START_OFFSET_DAYS)
+
+    eastern = ZoneInfo("America/New_York")
+
+    start = (
+        datetime.now(eastern).date()
+        + timedelta(days=PUBLISH_START_OFFSET_DAYS)
+    )
+
     dates = []
+
     for i in range(count):
         day_offset = i // pins_per_day
-        dates.append((start + timedelta(days=day_offset)).strftime("%d/%m/%Y"))
-    return dates
+        slot = i % pins_per_day
 
+        publish_day = start + timedelta(days=day_offset)
+
+        if pins_per_day > 1:
+            minutes_after_start = round(
+                slot * (17 * 60) / (pins_per_day - 1)
+            )
+        else:
+            minutes_after_start = 0
+
+        publish_time = (
+            datetime(
+                publish_day.year,
+                publish_day.month,
+                publish_day.day,
+                5,
+                0,
+                tzinfo=eastern
+            )
+            + timedelta(minutes=minutes_after_start)
+        )
+
+        utc_time = publish_time.astimezone(timezone.utc)
+
+        dates.append(
+            utc_time.strftime("%Y-%m-%dT%H:%M:%S")
+        )
+
+    return dates
 
 def save_pinterest_bulk_csv(rows, path, pins_per_day: int):
     """
