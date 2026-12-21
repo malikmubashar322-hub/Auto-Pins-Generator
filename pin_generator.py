@@ -80,8 +80,7 @@ import re
 import shutil
 import sys
 import unicodedata
-from datetime import date, datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from datetime import date, timedelta
 from io import BytesIO
 from typing import Tuple
 from urllib.parse import urlparse, parse_qsl, urlencode, urlunparse
@@ -89,7 +88,8 @@ from urllib.parse import urlparse, parse_qsl, urlencode, urlunparse
 import pandas as pd
 import requests
 from bs4 import BeautifulSoup
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from PIL import Image, ImageDraw, ImageFont
+
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
@@ -127,8 +127,8 @@ REQUEST_HEADERS = {
 # Canvas / layout - Pinterest's standard 2:3 ratio (1000 x 1500)
 PIN_WIDTH = 1000
 PIN_HEIGHT = 1500
-IMAGE_HEIGHT = 900        # height of each of the two photo blocks
-TITLE_BAND_HEIGHT = PIN_HEIGHT - IMAGE_HEIGHT  # 300px middle band
+IMAGE_HEIGHT = 600        # height of each of the two photo blocks
+TITLE_BAND_HEIGHT = PIN_HEIGHT - (IMAGE_HEIGHT * 2)  # 300px middle band
 
 FONT_PATH = os.path.join(os.path.dirname(__file__), "assets", "Poppins-Bold.ttf")
 MAX_FONT_SIZE = 92
@@ -312,315 +312,36 @@ def add_watermark(canvas: Image.Image, text: str) -> Image.Image:
     return Image.alpha_composite(canvas, overlay).convert("RGB")
 
 
-def fit_image(img, width, height):
-    img = img.convert("RGB")
-    img.thumbnail((width, height), Image.LANCZOS)
-
-    background = Image.new("RGB", (width, height), "#F5F0E8")
-
-    x = (width - img.width) // 2
-    y = (height - img.height) // 2
-
-    background.paste(img, (x, y))
-    return background
-  
-
-
-def make_photo_fill(image, width, height, start_color, end_color):
-    """
-    Show the complete original image over a matching gradient.
-    No blur and no cropping of the original image.
-    """
-
-    image = image.convert("RGB")
-
-    # Matching gradient fills the extra space
-    background = make_gradient(
-        width, height, start_color, end_color
-    )
-
-    # Keep the complete original image visible
-    foreground = image.copy()
-    foreground.thumbnail((width, height), Image.LANCZOS)
-
-    x = (width - foreground.width) // 2
-    y = (height - foreground.height) // 2
-
-    background.paste(foreground, (x, y))
-
-    return background
-
-def draw_photo(canvas, image, box, start_color, end_color):
-    x1, y1, x2, y2 = box
-
-    # Original photo ko poora visible rakho
-    photo = fit_image(
-        image,
-        x2 - x1,
-        y2 - y1
-    )
-
-    canvas.paste(photo, (x1, y1))
-  
-def draw_title(canvas, title, box, color="#202020", max_size=88,
-               stroke_width=0, stroke_fill="#111111"):
-    draw = ImageDraw.Draw(canvas)
-    x1, y1, x2, y2 = box
-
-    max_width = x2 - x1 - 65
-    max_height = y2 - y1 - 40
-
-    font = None
-    lines = None
-    heights = None
-    gap = None
-
-    for size in range(max_size, 35, -2):
-        test_font = ImageFont.truetype(FONT_PATH, size)
-        test_lines = wrap_text_to_width(
-            draw, title, test_font, max_width
-        )
-
-        test_heights = []
-        for line in test_lines:
-            bbox = draw.textbbox((0, 0), line, font=test_font)
-            test_heights.append(bbox[3] - bbox[1])
-
-        test_gap = max(7, int(size * 0.20))
-        total_height = sum(test_heights) + test_gap * (len(test_lines) - 1)
-
-        if total_height <= max_height:
-            font = test_font
-            lines = test_lines
-            heights = test_heights
-            gap = test_gap
-            break
-
-    if font is None:
-        font, lines, heights, gap = fit_font_and_wrap(
-            draw, title, max_width, max_height, FONT_PATH
-        )
-
-    total_height = sum(heights) + gap * (len(lines) - 1)
-    y = y1 + (y2 - y1 - total_height) // 2
-
-    for line, height in zip(lines, heights):
-        bbox = draw.textbbox((0, 0), line, font=font)
-        text_width = bbox[2] - bbox[0]
-        x = x1 + (x2 - x1 - text_width) // 2
-
-        draw.text(
-            (x, y - bbox[1]),
-            line,
-            font=font,
-            fill=color,
-            stroke_width=stroke_width,
-            stroke_fill=stroke_fill
-        )
-        y += height + gap
-
-
-def draw_cta(canvas, box, button_color="#D94B40"):
-    draw = ImageDraw.Draw(canvas)
-    x1, y1, x2, y2 = box
-
-    text = "CLICK HERE TO READ MORE"
-    font = ImageFont.truetype(FONT_PATH, 30)
-
-    bbox = draw.textbbox((0, 0), text, font=font)
-    tw = bbox[2] - bbox[0]
-    th = bbox[3] - bbox[1]
-
-    button_w = min(tw + 65, x2 - x1 - 20)
-    button_h = 76
-
-    bx = x1 + (x2 - x1 - button_w) // 2
-    by = y1 + (y2 - y1 - button_h) // 2
-
-    draw.rounded_rectangle(
-        (bx, by, bx + button_w, by + button_h),
-        radius=23,
-        fill=button_color
-    )
-
-    draw.text(
-        (bx + (button_w - tw) // 2, by + (button_h - th) // 2 - bbox[1]),
-        text,
-        font=font,
-        fill="white"
-    )
-
-
 def build_pin(image: Image.Image, title: str) -> Image.Image:
+    canvas = Image.new("RGB", (PIN_WIDTH, PIN_HEIGHT), "white")
 
-    canvas = Image.new(
-        "RGB",
-        (PIN_WIDTH, PIN_HEIGHT),
-        "#F5F0E8"
-    )
+    photo = cover_resize(image, PIN_WIDTH, IMAGE_HEIGHT)
+    canvas.paste(photo, (0, 0))
+    canvas.paste(photo, (0, IMAGE_HEIGHT + TITLE_BAND_HEIGHT))
 
-    # Randomly select one of the five designs
-    design = random.choice(["A", "B", "C", "D", "E"])
+    start_rgb, end_rgb = random.choice(COLOR_PALETTES)
+    text_color = pick_text_color(start_rgb, end_rgb)
 
-    # Randomly select one of the 12 color palettes
-    start_color, end_color = random.choice(COLOR_PALETTES)
+    gradient = make_gradient(PIN_WIDTH, TITLE_BAND_HEIGHT, start_rgb, end_rgb)
+    canvas.paste(gradient, (0, IMAGE_HEIGHT))
 
-    print(f"Selected Pinterest design: {design}")
-    # --------------------------------------------------
-    # DESIGN A: TWO PHOTOS TOP, TITLE BOTTOM
-    # --------------------------------------------------
-    if design == "A":
+    draw = ImageDraw.Draw(canvas)
+    max_text_width = PIN_WIDTH - 2 * SIDE_PADDING
+    max_text_height = TITLE_BAND_HEIGHT - 60
+    font, lines, line_heights, line_gap = fit_font_and_wrap(draw, title, max_text_width, max_text_height, FONT_PATH)
 
-        draw_photo(canvas, image, (0, 0, 500, 760), start_color, end_color)
-        draw_photo(canvas, image, (500, 0, 1000, 760), start_color, end_color)
+    total_h = sum(line_heights) + line_gap * (len(lines) - 1)
+    y = IMAGE_HEIGHT + (TITLE_BAND_HEIGHT - total_h) // 2
 
-        canvas.paste(
-            make_gradient(1000, 740, start_color, end_color),
-            (0, 760)
-        )  
+    for line, lh in zip(lines, line_heights):
+        bbox = draw.textbbox((0, 0), line, font=font)
+        w = bbox[2] - bbox[0]
+        x = (PIN_WIDTH - w) // 2
+        draw.text((x, y), line, font=font, fill=text_color)
+        y += lh + line_gap
 
-        draw_title(
-           canvas,
-           title,
-           (45, 800, 955, 1230),
-           color=pick_text_color(start_color, end_color)
-        )
-
-        draw_cta(
-            canvas,
-            (70, 1260, 930, 1400),
-            "#D94B40"
-        )
-
-    # --------------------------------------------------
-    # DESIGN B: TITLE TOP, TWO PHOTOS BOTTOM
-    # --------------------------------------------------
-    elif design == "B":
-
-        canvas.paste(
-            make_gradient(1000, 670, start_color, end_color),
-            (0, 0)
-        )
-        draw_title(
-            canvas,
-            title,
-            (55, 65, 945, 480),
-            color=pick_text_color(start_color, end_color)
-        )
-
-        draw_cta(
-            canvas,
-            (70, 500, 930, 640),
-            "#F28C28"
-        )
-
-        draw_photo(canvas, image, (0, 670, 500, 1500), start_color, end_color)
-        draw_photo(canvas, image, (500, 670, 1000, 1500), start_color, end_color)
-
-    # --------------------------------------------------
-    # DESIGN C: PHOTO LEFT, TITLE RIGHT
-    # --------------------------------------------------
-    elif design == "C":
-
-        canvas.paste(
-            make_gradient(520, 1500, start_color, end_color),
-            (480, 0)
-        )
-        draw_photo(
-            canvas,
-            image,
-            (0, 0, 480, 1500),
-            start_color,
-            end_color
-        )
-
-        draw_title(
-            canvas,
-            title,
-            (500, 170, 980, 1050),
-            color=pick_text_color(start_color, end_color),
-            max_size=70
-        )
-
-        draw_cta(
-            canvas,
-            (500, 1100, 980, 1300),
-            "#D94B40"
-        )
-
-    # --------------------------------------------------
-    # DESIGN D: FULL PHOTO WITH TITLE OVERLAY
-    # --------------------------------------------------
-    elif design == "D":
-
-        # Full original photo, without cropping
-        canvas = fit_image(
-            image,
-            PIN_WIDTH,
-            PIN_HEIGHT
-        )
-
-        draw_title(
-            canvas,
-            title,
-            (55, 540, 945, 805),
-            color="#FFFFFF",
-            max_size=86,
-            stroke_width=4,
-            stroke_fill="#171717"
-        )
-
-        draw_cta(
-            canvas,
-            (60, 825, 940, 1015),
-            "#D94B40"
-        )
-
-    # --------------------------------------------------
-    # DESIGN E: PHOTO TOP, TITLE CENTER, PHOTO BOTTOM
-    # --------------------------------------------------
-    elif design == "E":
-
-        draw_photo(
-            canvas,
-            image,
-            (0, 0, 1000, 480),
-            start_color,
-            end_color
-        )
-
-        canvas.paste(
-            make_gradient(1000, 540, start_color, end_color),
-            (0, 480)
-        )
-
-        draw_title(
-            canvas,
-            title,
-            (55, 520, 945, 950),
-            color=pick_text_color(start_color, end_color)
-        )
-
-        draw_photo(
-            canvas,
-            image,
-            (0, 1020, 1000, 1500),
-            start_color,
-            end_color
-        )
-
-    # --------------------------------------------------
-    # MUBASHAR WATERMARK ON EVERY DESIGN
-    # --------------------------------------------------
-    canvas = add_watermark(
-        canvas,
-        "Mubashar"
-    )
-
+    canvas = add_watermark(canvas, WATERMARK_TEXT)
     return canvas
-
-
-
 
 
 def get_pins_per_day() -> int:
@@ -688,51 +409,19 @@ def add_utm_params(url: str, utm_query: str) -> str:
 
 def build_publish_dates(count: int, pins_per_day: int):
     """
-    Schedule pins from 5 AM to 10 PM Pakistan Time.
-    Pinterest receives UTC timestamps.
+    One date string per row, in Pinterest's DD/MM/YYYY format. Starts
+    PUBLISH_START_OFFSET_DAYS days from today, and advances by one day
+    every `pins_per_day` rows - counting every row (even ones whose pin
+    failed), so the schedule never skips or leaves a gap.
     """
-
-    pakistan = ZoneInfo("Asia/Karachi")
-
-    start = (
-        datetime.now(pakistan).date()
-        + timedelta(days=PUBLISH_START_OFFSET_DAYS)
-    )
-
+    start = date.today() + timedelta(days=PUBLISH_START_OFFSET_DAYS)
     dates = []
-
     for i in range(count):
         day_offset = i // pins_per_day
-        slot = i % pins_per_day
-
-        publish_day = start + timedelta(days=day_offset)
-
-        if pins_per_day > 1:
-            minutes_after_start = round(
-                slot * (17 * 60) / (pins_per_day - 1)
-            )
-        else:
-            minutes_after_start = 0
-
-        publish_time = (
-            datetime(
-                publish_day.year,
-                publish_day.month,
-                publish_day.day,
-                5,
-                0,
-                tzinfo=pakistan
-            )
-            + timedelta(minutes=minutes_after_start)
-        )
-
-        utc_time = publish_time.astimezone(timezone.utc)
-
-        dates.append(
-            utc_time.strftime("%Y-%m-%dT%H:%M:%S")
-        )
-
+        dates.append((start + timedelta(days=day_offset)).strftime("%d/%m/%Y"))
     return dates
+
+
 def save_pinterest_bulk_csv(rows, path, pins_per_day: int):
     """
     rows: list of dicts with keys "title", "media_url", "link" - one per
@@ -872,9 +561,7 @@ def main():
             else:
                 title = title_value
 
-            RUN_ID = os.environ.get("GITHUB_RUN_ID", "local")
-
-            out_name = f"{i+1:04d}-{slugify(title)}-{RUN_ID}.jpg"
+            out_name = f"{i+1:04d}-{slugify(title)}.jpg"
             out_path = os.path.join(OUTPUT_DIR, out_name)
 
             img = fetch_image(image_url)
