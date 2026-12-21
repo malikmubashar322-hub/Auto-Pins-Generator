@@ -32,7 +32,7 @@ formatted exactly for Pinterest's bulk-upload tool (Title, Media URL,
 Pinterest board, Thumbnail, Description, Link, Publish date, Keywords).
 
 Two things are asked before it starts (typed prompt if you run this
-locally with python pin_generator.py; shown as fillable fields on
+locally with `python pin_generator.py`; shown as fillable fields on
 GitHub's "Run workflow" button if run through Actions):
   - how many pins per day (controls the Publish date grouping)
   - what UTM parameters to append to each article link
@@ -127,8 +127,8 @@ REQUEST_HEADERS = {
 # Canvas / layout - Pinterest's standard 2:3 ratio (1000 x 1500)
 PIN_WIDTH = 1000
 PIN_HEIGHT = 1500
-IMAGE_HEIGHT = 600        # height of each of the two photo blocks
-TITLE_BAND_HEIGHT = PIN_HEIGHT - (IMAGE_HEIGHT * 2)  # 300px middle band
+IMAGE_HEIGHT = 900        # height of each of the two photo blocks
+TITLE_BAND_HEIGHT = PIN_HEIGHT - IMAGE_HEIGHT  # 300px middle band
 
 FONT_PATH = os.path.join(os.path.dirname(__file__), "assets", "Poppins-Bold.ttf")
 MAX_FONT_SIZE = 92
@@ -312,36 +312,104 @@ def add_watermark(canvas: Image.Image, text: str) -> Image.Image:
     return Image.alpha_composite(canvas, overlay).convert("RGB")
 
 
+def fit_image(img, width, height):
+    img = img.convert("RGB")
+    img.thumbnail((width, height), Image.LANCZOS)
+
+    background = Image.new("RGB", (width, height), "#F5F0E8")
+
+    x = (width - img.width) // 2
+    y = (height - img.height) // 2
+
+    background.paste(img, (x, y))
+    return background
+  
+
 def build_pin(image: Image.Image, title: str) -> Image.Image:
-    canvas = Image.new("RGB", (PIN_WIDTH, PIN_HEIGHT), "white")
+    canvas = Image.new("RGB", (PIN_WIDTH, PIN_HEIGHT), "#F5F0E8")
 
-    photo = cover_resize(image, PIN_WIDTH, IMAGE_HEIGHT)
+    # Original article photo - fully visible, no cropping
+    photo = fit_image(image, PIN_WIDTH, IMAGE_HEIGHT)
     canvas.paste(photo, (0, 0))
-    canvas.paste(photo, (0, IMAGE_HEIGHT + TITLE_BAND_HEIGHT))
 
-    start_rgb, end_rgb = random.choice(COLOR_PALETTES)
-    text_color = pick_text_color(start_rgb, end_rgb)
+    # Select a random existing color palette
+    start_color, end_color = random.choice(COLOR_PALETTES)
 
-    gradient = make_gradient(PIN_WIDTH, TITLE_BAND_HEIGHT, start_rgb, end_rgb)
+    # Apply gradient to the entire headline and CTA section
+    gradient = make_gradient(
+        PIN_WIDTH,
+        PIN_HEIGHT - IMAGE_HEIGHT,
+        start_color,
+        end_color
+    )
     canvas.paste(gradient, (0, IMAGE_HEIGHT))
 
+    # Create drawing object AFTER all background changes
     draw = ImageDraw.Draw(canvas)
-    max_text_width = PIN_WIDTH - 2 * SIDE_PADDING
-    max_text_height = TITLE_BAND_HEIGHT - 60
-    font, lines, line_heights, line_gap = fit_font_and_wrap(draw, title, max_text_width, max_text_height, FONT_PATH)
 
-    total_h = sum(line_heights) + line_gap * (len(lines) - 1)
-    y = IMAGE_HEIGHT + (TITLE_BAND_HEIGHT - total_h) // 2
+    # Choose readable text color automatically
+    title_color = pick_text_color(start_color, end_color)
 
-    for line, lh in zip(lines, line_heights):
+    # Headline
+    max_width = PIN_WIDTH - 100
+    max_height = 330
+
+    font, lines, heights, gap = fit_font_and_wrap(
+        draw, title, max_width, max_height, FONT_PATH
+    )
+
+    total_h = sum(heights) + gap * (len(lines) - 1)
+    y = IMAGE_HEIGHT + 35 + (max_height - total_h) // 2
+
+    for line, h in zip(lines, heights):
         bbox = draw.textbbox((0, 0), line, font=font)
         w = bbox[2] - bbox[0]
         x = (PIN_WIDTH - w) // 2
-        draw.text((x, y), line, font=font, fill=text_color)
-        y += lh + line_gap
 
+        draw.text(
+            (x, y),
+            line,
+            font=font,
+            fill=title_color
+        )
+        y += h + gap
+
+    # CTA button
+    cta_font = ImageFont.truetype(FONT_PATH, 34)
+    cta = "CLICK HERE TO READ MORE"
+
+    bbox = draw.textbbox((0, 0), cta, font=cta_font)
+    text_w = bbox[2] - bbox[0]
+
+    button_w = text_w + 80
+    button_h = 75
+    button_x = (PIN_WIDTH - button_w) // 2
+    button_y = 1320
+
+    draw.rounded_rectangle(
+        (
+            button_x,
+            button_y,
+            button_x + button_w,
+            button_y + button_h
+        ),
+        radius=24,
+        fill="#242424"
+    )
+
+    draw.text(
+        (button_x + 40, button_y + 17),
+        cta,
+        font=cta_font,
+        fill="white"
+    )
+
+    # Add Mubashar watermark only once
     canvas = add_watermark(canvas, WATERMARK_TEXT)
+
     return canvas
+
+
 
 
 def get_pins_per_day() -> int:
@@ -409,9 +477,9 @@ def add_utm_params(url: str, utm_query: str) -> str:
 
 def build_publish_dates(count: int, pins_per_day: int):
     """
-    One date string per row, in Pinterest's DD/MM/YYYY format. Starts
+    One date string per row, in Pinterest's MM/DD/YYYY format. Starts
     PUBLISH_START_OFFSET_DAYS days from today, and advances by one day
-    every pins_per_day rows - counting every row (even ones whose pin
+    every `pins_per_day` rows - counting every row (even ones whose pin
     failed), so the schedule never skips or leaves a gap.
     """
     start = date.today() + timedelta(days=PUBLISH_START_OFFSET_DAYS)
@@ -561,7 +629,9 @@ def main():
             else:
                 title = title_value
 
-            out_name = f"{i+1:04d}-{slugify(title)}.jpg"
+            RUN_ID = os.environ.get("GITHUB_RUN_ID", "local")
+
+            out_name = f"{i+1:04d}-{slugify(title)}-{RUN_ID}.jpg"
             out_path = os.path.join(OUTPUT_DIR, out_name)
 
             img = fetch_image(image_url)
