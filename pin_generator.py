@@ -80,7 +80,8 @@ import re
 import shutil
 import sys
 import unicodedata
-from datetime import date, timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from io import BytesIO
 from typing import Tuple
 from urllib.parse import urlparse, parse_qsl, urlencode, urlunparse
@@ -105,7 +106,7 @@ JPEG_QUALITY = int(os.environ.get("JPEG_QUALITY", "85"))
 # Pinterest bulk-upload CSV formatting
 PINTEREST_BOARD = os.environ.get("PINTEREST_BOARD", "Boredpanda Viral")
 PINTEREST_THUMBNAIL = os.environ.get("PINTEREST_THUMBNAIL", "0:00")
-DEFAULT_UTM_QUERY = "utm_source=pinterest&utm_medium=link&utm_campaign=folklore"
+DEFAULT_UTM_QUERY = "utm_source=pinterest&utm_medium=social&utm_campaign=folklore"
 DEFAULT_PINS_PER_DAY = 10
 PUBLISH_START_OFFSET_DAYS = int(os.environ.get("PUBLISH_START_OFFSET_DAYS", "1"))
 CSV_CHUNK_SIZE = int(os.environ.get("CSV_CHUNK_SIZE", "100"))
@@ -228,6 +229,19 @@ def cover_resize(img: Image.Image, width: int, height: int) -> Image.Image:
     return img.crop((left, top, left + width, top + height))
 
 
+def fit_image(img, width, height):
+    img = img.convert("RGB")
+    img.thumbnail((width, height), Image.LANCZOS)
+
+    background = Image.new("RGB", (width, height), "#F5F0E8")
+
+    x = (width - img.width) // 2
+    y = (height - img.height) // 2
+
+    background.paste(img, (x, y))
+    return background
+
+
 def make_gradient(width: int, height: int, start_rgb, end_rgb) -> Image.Image:
     """Diagonal-ish gradient built as a fast left-to-right horizontal blend."""
     base = Image.new("RGB", (width, 1), color=0)
@@ -312,7 +326,7 @@ def add_watermark(canvas: Image.Image, text: str) -> Image.Image:
     return Image.alpha_composite(canvas, overlay).convert("RGB")
 
 
-def build_pin(image: Image.Image, title: str) -> Image.Image:
+def build_pin_design_1(image: Image.Image, title: str) -> Image.Image:
     canvas = Image.new("RGB", (PIN_WIDTH, PIN_HEIGHT), "white")
 
     photo = cover_resize(image, PIN_WIDTH, IMAGE_HEIGHT)
@@ -342,6 +356,103 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
 
     canvas = add_watermark(canvas, WATERMARK_TEXT)
     return canvas
+  
+
+def build_pin_design_2(image: Image.Image, title: str) -> Image.Image:
+    canvas = Image.new("RGB", (PIN_WIDTH, PIN_HEIGHT), "#F5F0E8")
+
+    # Design 2: Full 900px photo + 600px gradient section
+    design2_image_height = 900
+
+    photo = fit_image(
+        image,
+        PIN_WIDTH,
+        design2_image_height
+    )
+    canvas.paste(photo, (0, 0))
+
+    start_color, end_color = random.choice(COLOR_PALETTES)
+
+    gradient = make_gradient(
+        PIN_WIDTH,
+        PIN_HEIGHT - design2_image_height,
+        start_color,
+        end_color
+    )
+    canvas.paste(gradient, (0, design2_image_height))
+
+    draw = ImageDraw.Draw(canvas)
+    title_color = pick_text_color(start_color, end_color)
+
+    max_width = PIN_WIDTH - 100
+    max_height = 330
+
+    font, lines, heights, gap = fit_font_and_wrap(
+        draw, title, max_width, max_height, FONT_PATH
+    )
+
+    total_h = sum(heights) + gap * (len(lines) - 1)
+    y = design2_image_height + 35 + (max_height - total_h) // 2
+
+    for line, h in zip(lines, heights):
+        bbox = draw.textbbox((0, 0), line, font=font)
+        w = bbox[2] - bbox[0]
+        x = (PIN_WIDTH - w) // 2
+
+        draw.text(
+            (x, y),
+            line,
+            font=font,
+            fill=title_color
+        )
+        y += h + gap
+
+    # CTA button
+    cta_font = ImageFont.truetype(FONT_PATH, 34)
+    cta = "CLICK HERE TO READ MORE"
+
+    bbox = draw.textbbox((0, 0), cta, font=cta_font)
+    text_w = bbox[2] - bbox[0]
+
+    button_w = text_w + 80
+    button_h = 75
+    button_x = (PIN_WIDTH - button_w) // 2
+    button_y = 1320
+
+    draw.rounded_rectangle(
+        (
+            button_x,
+            button_y,
+            button_x + button_w,
+            button_y + button_h
+        ),
+        radius=24,
+        fill="#242424"
+    )
+
+    draw.text(
+        (button_x + 40, button_y + 17),
+        cta,
+        font=cta_font,
+        fill="white"
+    )
+
+    canvas = add_watermark(canvas, WATERMARK_TEXT)
+
+    return canvas
+  
+
+def build_pin(image: Image.Image, title: str) -> Image.Image:
+
+    design = random.choice(["1", "2"])
+
+    print(f"Selected Pinterest design: {design}")
+
+    if design == "1":
+        return build_pin_design_1(image, title)
+
+    else:
+        return build_pin_design_2(image, title)
 
 
 def get_pins_per_day() -> int:
@@ -409,16 +520,50 @@ def add_utm_params(url: str, utm_query: str) -> str:
 
 def build_publish_dates(count: int, pins_per_day: int):
     """
-    One date string per row, in Pinterest's DD/MM/YYYY format. Starts
-    PUBLISH_START_OFFSET_DAYS days from today, and advances by one day
-    every `pins_per_day` rows - counting every row (even ones whose pin
-    failed), so the schedule never skips or leaves a gap.
+    Schedule pins from 5 AM to 10 PM Pakistan Time.
+    Pinterest receives UTC timestamps.
     """
-    start = date.today() + timedelta(days=PUBLISH_START_OFFSET_DAYS)
+
+    pakistan = ZoneInfo("Asia/Karachi")
+
+    start = (
+        datetime.now(pakistan).date()
+        + timedelta(days=PUBLISH_START_OFFSET_DAYS)
+    )
+
     dates = []
+
     for i in range(count):
         day_offset = i // pins_per_day
-        dates.append((start + timedelta(days=day_offset)).strftime("%d/%m/%Y"))
+        slot = i % pins_per_day
+
+        publish_day = start + timedelta(days=day_offset)
+
+        if pins_per_day > 1:
+            minutes_after_start = round(
+                slot * (17 * 60) / (pins_per_day - 1)
+            )
+        else:
+            minutes_after_start = 0
+
+        publish_time = (
+            datetime(
+                publish_day.year,
+                publish_day.month,
+                publish_day.day,
+                5,
+                0,
+                tzinfo=pakistan
+            )
+            + timedelta(minutes=minutes_after_start)
+        )
+
+        utc_time = publish_time.astimezone(timezone.utc)
+
+        dates.append(
+            utc_time.strftime("%Y-%m-%dT%H:%M:%S")
+        )
+
     return dates
 
 
