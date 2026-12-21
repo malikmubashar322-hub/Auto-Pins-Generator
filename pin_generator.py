@@ -353,17 +353,17 @@ def make_photo_fill(image, width, height, start_color, end_color):
 def draw_photo(canvas, image, box, start_color, end_color):
     x1, y1, x2, y2 = box
 
-    photo = make_photo_fill(
+    # Original photo ko poora visible rakho
+    photo = fit_image(
         image,
         x2 - x1,
-        y2 - y1,
-        start_color,
-        end_color
+        y2 - y1
     )
 
     canvas.paste(photo, (x1, y1))
-
-def draw_title(canvas, title, box, color="#202020", max_size=88):
+  
+def draw_title(canvas, title, box, color="#202020", max_size=88,
+               stroke_width=0, stroke_fill="#111111"):
     draw = ImageDraw.Draw(canvas)
     x1, y1, x2, y2 = box
 
@@ -413,7 +413,9 @@ def draw_title(canvas, title, box, color="#202020", max_size=88):
             (x, y - bbox[1]),
             line,
             font=font,
-            fill=color
+            fill=color,
+            stroke_width=stroke_width,
+            stroke_fill=stroke_fill
         )
         y += height + gap
 
@@ -547,50 +549,30 @@ def build_pin(image: Image.Image, title: str) -> Image.Image:
         )
 
     # --------------------------------------------------
-    # DESIGN D: FULL PHOTO BACKGROUND, TITLE OVERLAY
+    # DESIGN D: FULL PHOTO WITH TITLE OVERLAY
     # --------------------------------------------------
     elif design == "D":
 
-        canvas = make_photo_fill(
+        # Full original photo, without cropping
+        canvas = fit_image(
             image,
             PIN_WIDTH,
-            PIN_HEIGHT,
-            start_color,
-            end_color
+            PIN_HEIGHT
         )
-
-        # Dark transparent gradient behind title
-        overlay = Image.new(
-            "RGBA",
-            (PIN_WIDTH, PIN_HEIGHT),
-            (0, 0, 0, 0)
-        )
-
-        pixels = overlay.load()
-
-        for y in range(450, PIN_HEIGHT):
-            progress = (y - 450) / (PIN_HEIGHT - 450)
-            alpha = int(205 * progress)
-
-            for x in range(PIN_WIDTH):
-                pixels[x, y] = (0, 0, 0, alpha)
-
-        canvas = Image.alpha_composite(
-            canvas.convert("RGBA"),
-            overlay
-        ).convert("RGB")
 
         draw_title(
             canvas,
             title,
-            (55, 730, 945, 1130),
+            (55, 540, 945, 805),
             color="#FFFFFF",
-            max_size=86
+            max_size=86,
+            stroke_width=4,
+            stroke_fill="#171717"
         )
 
         draw_cta(
             canvas,
-            (60, 1200, 940, 1380),
+            (60, 825, 940, 1015),
             "#D94B40"
         )
 
