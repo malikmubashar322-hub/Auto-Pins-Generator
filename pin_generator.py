@@ -32,7 +32,7 @@ formatted exactly for Pinterest's bulk-upload tool (Title, Media URL,
 Pinterest board, Thumbnail, Description, Link, Publish date, Keywords).
 
 Two things are asked before it starts (typed prompt if you run this
-locally with `python pin_generator.py`; shown as fillable fields on
+locally with python pin_generator.py; shown as fillable fields on
 GitHub's "Run workflow" button if run through Actions):
   - how many pins per day (controls the Publish date grouping)
   - what UTM parameters to append to each article link
@@ -411,7 +411,7 @@ def build_publish_dates(count: int, pins_per_day: int):
     """
     One date string per row, in Pinterest's DD/MM/YYYY format. Starts
     PUBLISH_START_OFFSET_DAYS days from today, and advances by one day
-    every `pins_per_day` rows - counting every row (even ones whose pin
+    every pins_per_day rows - counting every row (even ones whose pin
     failed), so the schedule never skips or leaves a gap.
     """
     start = date.today() + timedelta(days=PUBLISH_START_OFFSET_DAYS)
