@@ -440,19 +440,120 @@ def build_pin_design_2(image: Image.Image, title: str) -> Image.Image:
     canvas = add_watermark(canvas, WATERMARK_TEXT)
 
     return canvas
+
+
+def build_pin_design_3(image: Image.Image, title: str) -> Image.Image:
+
+    canvas = Image.new(
+        "RGB",
+        (PIN_WIDTH, PIN_HEIGHT),
+        "#F5F0E8"
+    )
+
+    title_height = 620
+    photo_height = PIN_HEIGHT - title_height
+
+    # Colourful title section at the top
+    start_color, end_color = random.choice(COLOR_PALETTES)
+
+    gradient = make_gradient(
+        PIN_WIDTH,
+        title_height,
+        start_color,
+        end_color
+    )
+
+    canvas.paste(gradient, (0, 0))
+
+    draw = ImageDraw.Draw(canvas)
+    title_color = pick_text_color(start_color, end_color)
+
+    max_width = PIN_WIDTH - 100
+    max_height = title_height - 90
+
+    font, lines, heights, gap = fit_font_and_wrap(
+        draw, title, max_width, max_height, FONT_PATH
+    )
+
+    total_h = sum(heights) + gap * (len(lines) - 1)
+    y = (title_height - total_h) // 2
+
+    for line, h in zip(lines, heights):
+        bbox = draw.textbbox((0, 0), line, font=font)
+        w = bbox[2] - bbox[0]
+        x = (PIN_WIDTH - w) // 2
+
+        draw.text(
+            (x, y),
+            line,
+            font=font,
+            fill=title_color
+        )
+
+        y += h + gap
+
+    # Complete original photo below the title
+    photo = fit_image(
+        image,
+        PIN_WIDTH,
+        photo_height
+    )
+
+    canvas.paste(photo, (0, title_height))
+
+    # CTA button
+    draw = ImageDraw.Draw(canvas)
+
+    cta_font = ImageFont.truetype(FONT_PATH, 34)
+    cta = "CLICK HERE TO READ MORE"
+
+    bbox = draw.textbbox((0, 0), cta, font=cta_font)
+    text_w = bbox[2] - bbox[0]
+
+    button_w = text_w + 80
+    button_h = 75
+
+    button_x = (PIN_WIDTH - button_w) // 2
+    button_y = 1360
+
+    draw.rounded_rectangle(
+        (
+            button_x,
+            button_y,
+            button_x + button_w,
+            button_y + button_h
+        ),
+        radius=24,
+        fill="#D94B40"
+    )
+
+    draw.text(
+        (button_x + 40, button_y + 17),
+        cta,
+        font=cta_font,
+        fill="white"
+    )
+
+    # Mubashar watermark
+    canvas = add_watermark(canvas, WATERMARK_TEXT)
+
+    return canvas
   
 
 def build_pin(image: Image.Image, title: str) -> Image.Image:
 
-    design = random.choice(["1", "2"])
+    design = random.choice(["1", "2", "3"])
 
     print(f"Selected Pinterest design: {design}")
 
     if design == "1":
         return build_pin_design_1(image, title)
 
-    else:
+    elif design == "2":
         return build_pin_design_2(image, title)
+
+    else:
+        return build_pin_design_3(image, title)
 
 
 def get_pins_per_day() -> int:
